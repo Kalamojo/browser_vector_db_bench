@@ -1,26 +1,52 @@
+import { useEffect, useState } from 'react';
 import { Route, Routes } from "react-router";
-import Benchmark from "./pages/benchmark/Benchmark.tsx";
-import Pokedex from "./pages/pokedex/Pokedex.tsx";
-import { PGlite } from "@electric-sql/pglite";
-import { live } from "@electric-sql/pglite/live";
+import { type PGliteWithLive } from "@electric-sql/pglite/live";
 import { PGliteProvider } from "@electric-sql/pglite-react";
-import './App.css'
+import { type RxDatabase } from 'rxdb';
+import { RxDatabaseProvider } from 'rxdb/plugins/react';
+import { AsyncDuckDB } from "@duckdb/duckdb-wasm";
+import { DuckDbProvider } from "./wrappers/providers/DuckDbProvider.tsx";
+import { initPglite, initRxDb, initDuckDB } from "./utils/setup/init.ts";
+import Loader from "./pages/loader/Loader.tsx";
+import Benchmark from "./pages/benchmark/Benchmark.tsx";
+import PhotoLibrary from "./pages/library/PhotoLibrary.tsx";
+import './App.css';
 
 
-const db = await PGlite.create({
-    extensions: { live }
-});
+const App = () => {
+    const [pgliteDatabase, setPgliteDatabase] = useState<PGliteWithLive | null>(null);
+    const [rxDbDatabase, setRxDbDatabase] = useState<RxDatabase | null>(null);
+    const [duckDbDatabase, setDuckDbDatabase] = useState<AsyncDuckDB | null>(null);
 
-function App() {
-  return (
-      <PGliteProvider db={db}>
-          <Routes>
-              <Route index element={<Benchmark />} />
-              <Route path="/pokedex" element={<Pokedex />} />
-              <Route path="*" element={<p>There's nothing here: 404!</p>} />
-          </Routes>
-      </PGliteProvider>
-  )
+    useEffect(() => {
+        const initDbs = async () => {
+            const pgliteTask = initPglite();
+            const rxDbTask = initRxDb();
+            const duckDbTask = initDuckDB();
+            setPgliteDatabase(await pgliteTask);
+            setRxDbDatabase(await rxDbTask);
+            setDuckDbDatabase(await duckDbTask);
+        };
+        initDbs();
+    }, []);
+
+    if (pgliteDatabase === null || rxDbDatabase === null || duckDbDatabase === null) {
+        return <Loader />;
+    }
+
+    return (
+        <PGliteProvider db={pgliteDatabase}>
+            <RxDatabaseProvider database={rxDbDatabase}>
+                <DuckDbProvider db={duckDbDatabase}>
+                    <Routes>
+                        <Route index element={<Benchmark />} />
+                        <Route path="/library" element={<PhotoLibrary />} />
+                        <Route path="*" element={<p>There's nothing here: 404!</p>} />
+                    </Routes>
+                </DuckDbProvider>
+            </RxDatabaseProvider>
+        </PGliteProvider>
+    )
 }
 
 export default App
