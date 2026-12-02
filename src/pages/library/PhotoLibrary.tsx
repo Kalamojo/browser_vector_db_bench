@@ -1,4 +1,4 @@
-const Pokedex = () => {
+const PhotoLibrary = () => {
     return (
         <>
             <h1>Pokedex</h1>
@@ -7,4 +7,4 @@ const Pokedex = () => {
     )
 }
 
-export default Pokedex;
+export default PhotoLibrary;
