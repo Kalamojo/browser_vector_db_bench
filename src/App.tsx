@@ -23,6 +23,8 @@ const App = () => {
             const pgliteTask = initPglite();
             const rxDbTask = initRxDb();
             const duckDbTask = initDuckDB();
+            // duckdb doesn't have indexeddb
+            // add sqlite wasm, surreal db, and orama (only in memory)
             setPgliteDatabase(await pgliteTask);
             setRxDbDatabase(await rxDbTask);
             setDuckDbDatabase(await duckDbTask);
