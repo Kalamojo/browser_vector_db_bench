@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Project-specific directories
+data/kaggle/
+embedding/models/
