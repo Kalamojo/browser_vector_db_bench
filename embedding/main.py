@@ -2,6 +2,7 @@ from onnxruntime import SessionOptions, InferenceSession
 from transformers import CLIPTokenizer
 import numpy as np
 import polars as pl
+import uuid
 import time
 import json
 import sys
@@ -71,11 +72,12 @@ def save_data_json(df: pl.DataFrame, embeddings: list[list[float]], json_path: P
     for i in range(len(embeddings)):
         row = df.row(i, named=True)
         item = {
-            "id": row["isbn13"],
+            "id": str(uuid.uuid4()),
+            "isbn13": row["isbn13"],
             "bow": row["bow"],
-            "vector": embeddings[i],
+            "embedding": embeddings[i],
             "_deleted": False,
-            "updatedAt": time.time()
+            "updated_at": time.time()
         }
         documents.append(item)
 
@@ -85,7 +87,7 @@ def save_data_json(df: pl.DataFrame, embeddings: list[list[float]], json_path: P
             "documents": documents,
             "checkpoint": {
                 "id": "embed",
-                "updatedAt": time.time()
+                "updated_at": time.time()
             }
         }
     }
