@@ -1,42 +1,37 @@
 import { usePGlite } from "@electric-sql/pglite-react";
 import { useRxDatabase } from 'rxdb/plugins/react';
+import type { MainRxDatabase } from "../../types/database/rxdb.ts";
 import { useDuckDb } from "../../wrappers/providers/DuckDbProvider.tsx";
+import { replicatePglite, replicateRxDb, replicateDuckDb } from "../../utils/write/replicate.ts";
+import { fetchAllPglite, fetchAllRxDb, fetchAllDuckDb} from "../../utils/read/fetch_all.ts";
 
 
 const Benchmark = () => {
     const pgDb = usePGlite();
-    const rxDb = useRxDatabase();
+    const rxDb = useRxDatabase<MainRxDatabase>();
     const duckDb = useDuckDb();
 
-    console.log("RxDB test collection:", rxDb.test);
+    replicatePglite(pgDb).then(duration => {
+        console.log("Pglite replication duration:", duration);
 
-    const pgQuery = pgDb.live.query(`
-        SELECT 'Hello world' AS message;
-    `, [], (res) => {
-            console.log("pglite res:", res);
+        fetchAllPglite(pgDb, (_, duration) => {
+            console.log("Pglite fetch all duration:", duration);
         });
-    console.log("PGlite live query:", pgQuery);
-
-
-    const rxDbQuery = rxDb.test
-        .find().$.subscribe(res => {
-            console.log("rxdb res:", res);
-        });
-    console.log("RxDB live query:", rxDbQuery);
-
-
-    const duckDbQuery = duckDb.connect().then(async (conn) => {
-        const stream = await conn.send(`
-            SELECT 'Hello world' AS message;
-        `);
-        for await (const batch of stream) {
-            const res = batch.toArray().map(b => b.toJSON());
-            console.log("duckdb res:", res);
-        }
-        await conn.close();
-        return stream;
     });
-    console.log("DuckDB live query:", duckDbQuery);
+    replicateRxDb(rxDb).then(duration => {
+        console.log("RxDB replication duration:", duration);
+
+        fetchAllRxDb(rxDb, (_, duration) => {
+            console.log("RxDB fetch all duration:", duration);
+        });
+    });
+    replicateDuckDb(duckDb).then(duration => {
+        console.log("DuckDB replication duration:", duration);
+
+        fetchAllDuckDb(duckDb, (_, duration) => {
+            console.log("DuckDB fetch all duration:", duration);
+        });
+    });
 
     return (
         <>
