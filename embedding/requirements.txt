@@ -1,0 +1,14 @@
+# Data
+kagglehub
+polars
+
+# Models
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+torchvision
+huggingface-hub
+open_clip_torch
+transformers
+onnxscript
+onnxruntime
+numpy
