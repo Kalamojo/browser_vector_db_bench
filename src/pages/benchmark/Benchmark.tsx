@@ -14,22 +14,22 @@ const Benchmark = () => {
     replicatePglite(pgDb).then(duration => {
         console.log("Pglite replication duration:", duration);
 
-        fetchAllPglite(pgDb, (_, duration) => {
-            console.log("Pglite fetch all duration:", duration);
+        fetchAllPglite(pgDb, (books, duration) => {
+            console.log("Pglite fetch all latency:", duration, "throughput:", (books.length / duration) * 1000);
         });
     });
     replicateRxDb(rxDb).then(duration => {
         console.log("RxDB replication duration:", duration);
 
-        fetchAllRxDb(rxDb, (_, duration) => {
-            console.log("RxDB fetch all duration:", duration);
+        fetchAllRxDb(rxDb, (books, duration) => {
+            console.log("RxDB fetch all duration:", duration, "throughput:", (books.length / duration) * 1000);
         });
     });
     replicateDuckDb(duckDb).then(duration => {
         console.log("DuckDB replication duration:", duration);
 
-        fetchAllDuckDb(duckDb, (_, duration) => {
-            console.log("DuckDB fetch all duration:", duration);
+        fetchAllDuckDb(duckDb, (books, duration) => {
+            console.log("DuckDB fetch all duration:", duration, "throughput:", (books.length / duration) * 1000);
         });
     });
 
