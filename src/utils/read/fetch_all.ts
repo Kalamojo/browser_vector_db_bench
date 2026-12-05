@@ -9,7 +9,7 @@ let pglitePending = false;
 let rxDbPending = false;
 let duckDbPending = false;
 
-const fetchAllPglite = (db: PGliteWithLive, updateResults: (res: any[], duration: number) => void) => {
+const fetchAllPglite = (db: PGliteWithLive, updateResults: (res: Book[], duration: number) => void) => {
     if (pglitePending) {
         return;
     }
@@ -35,7 +35,7 @@ const fetchAllPglite = (db: PGliteWithLive, updateResults: (res: any[], duration
     });
 }
 
-const fetchAllRxDb = (db: MainRxDatabase, updateResults: (res: any[], duration: number) => void) => {
+const fetchAllRxDb = (db: MainRxDatabase, updateResults: (res: Book[], duration: number) => void) => {
     if (rxDbPending) {
         return;
     }
@@ -45,7 +45,7 @@ const fetchAllRxDb = (db: MainRxDatabase, updateResults: (res: any[], duration: 
 
     db.books
         .find().$.subscribe(documents => {
-            const res = documents.map(doc => doc.toJSON());
+            const res = documents.map(doc => doc.toJSON() as Book);
             console.log("rxdb res:", res);
 
             const endTime = performance.now();
@@ -54,7 +54,7 @@ const fetchAllRxDb = (db: MainRxDatabase, updateResults: (res: any[], duration: 
         });
 }
 
-const fetchAllDuckDb = (db: AsyncDuckDB, updateResults: (res: any[], duration: number) => void) => {
+const fetchAllDuckDb = (db: AsyncDuckDB, updateResults: (res: Book[], duration: number) => void) => {
     if (duckDbPending) {
         return;
     }
