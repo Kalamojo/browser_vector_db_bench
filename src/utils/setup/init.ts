@@ -8,7 +8,11 @@ import duckdb_wasm from '@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm?url';
 import mvp_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?url';
 import duckdb_wasm_eh from '@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url';
 import eh_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url';
-import { booksSchema, type MainRxDatabase } from "../../types/database/rxdb.ts";
+import { Surreal } from 'surrealdb';
+import { createWasmEngines } from '@surrealdb/wasm';
+import { create } from "@orama/orama";
+import { booksSchema as rxDbBooksSchema, type MainRxDatabase } from "../../types/database/rxdb.ts";
+import { booksSchema as oramaBooksSchema, type MainOrama } from "../../types/database/orama.ts";
 
 
 let pglitePromise : Promise<PGlite & {
@@ -16,6 +20,8 @@ let pglitePromise : Promise<PGlite & {
 }> | null = null;
 let rxDbPromise: Promise<MainRxDatabase> | null = null;
 let duckDbPromise: Promise<duckdb.AsyncDuckDB> | null = null;
+let surrealDbPromise: Promise<Surreal> | null = null;
+let oramaPromise: Promise<MainOrama> | null = null;
 
 const MANUAL_DUCKDB_BUNDLES: duckdb.DuckDBBundles = {
     mvp: {
@@ -69,7 +75,7 @@ const initRxDb = () => {
     });
     rxDbPromise.then(async (db) => {
         await db.addCollections({
-            books: { schema: booksSchema }
+            books: { schema: rxDbBooksSchema }
         });
     }).finally(() => {
         rxDbPromise = null;
@@ -78,7 +84,7 @@ const initRxDb = () => {
     return rxDbPromise;
 }
 
-const initDuckDB = () => {
+const initDuckDb = () => {
     if (duckDbPromise !== null) {
         return duckDbPromise;
     }
@@ -112,4 +118,54 @@ const initDuckDB = () => {
     return duckDbPromise;
 }
 
-export { initPglite, initRxDb, initDuckDB };
+const initSurrealDb = () => {
+    if (surrealDbPromise !== null) {
+        return surrealDbPromise;
+    }
+
+    const db = new Surreal({
+        engines: {
+            ...createWasmEngines(),
+        }
+    });
+
+    surrealDbPromise = db.connect("mem://").then(async () => {
+        await db.use({
+            namespace: 'benchdb',
+            database: 'benchdb'
+        });
+        await db.query(`
+            DEFINE TABLE books SCHEMAFULL;
+            
+            DEFINE FIELD id ON TABLE books TYPE string;
+            DEFINE FIELD isbn13 ON TABLE books TYPE number;
+            DEFINE FIELD bow ON TABLE books TYPE string;
+            DEFINE FIELD embedding ON TABLE books TYPE array<float, ${import.meta.env.VITE_VECTOR_DIM}>;
+            DEFINE FIELD updated_at ON TABLE books TYPE number;
+        `);
+
+        return db;
+    }).finally(() => {
+        surrealDbPromise = null;
+    });
+
+    return surrealDbPromise;
+}
+
+const initOrama = () => {
+    if (oramaPromise !== null) {
+        return oramaPromise;
+    }
+
+    oramaPromise = Promise.resolve().then(() => {
+        return create({
+            schema: oramaBooksSchema
+        });
+    }).finally(() => {
+        oramaPromise = null;
+    });
+
+    return oramaPromise;
+}
+
+export { initPglite, initRxDb, initDuckDb, initSurrealDb, initOrama };
