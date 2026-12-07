@@ -1,35 +1,29 @@
 import type { PGliteWithLive } from "@electric-sql/pglite/live";
 import { AsyncDuckDB } from "@duckdb/duckdb-wasm";
+import { Surreal } from 'surrealdb';
+import { upsertMultiple } from "@orama/orama";
 import type { MainRxDatabase } from "../../types/database/rxdb.ts";
+import type { MainOrama } from "../../types/database/orama.ts";
 import type { PullResponse } from "../../types/backend/pullResponse.ts";
-import type { Book } from "../../types/data/book.ts";
 
 
 let pglitePromise: Promise<number> | null = null;
 let rxDbPromise: Promise<number> | null = null;
 let duckDbPromise: Promise<number> | null = null;
+let surrealDbPromise: Promise<number> | null = null;
+let oramaPromise: Promise<number> | null = null;
 
-const parseDocuments = (originalDocs: Book[]) => {
-    return originalDocs.map<Book>(doc => ({
-        id: doc.id,
-        isbn13: doc.isbn13,
-        bow: doc.bow,
-        embedding: doc.embedding,
-        updated_at: doc.updated_at,
-    }));
-}
+const pull_url: string = `${import.meta.env.VITE_DB_BACKEND_API}/pull`;
 
 const replicatePglite = (db: PGliteWithLive) => {
     if (pglitePromise !== null) {
         return pglitePromise;
     }
 
-    const startTime = performance.now();
-
-    const url: string = `${import.meta.env.VITE_DB_BACKEND_API}/pull`;
-    pglitePromise = fetch(url).then(async (response) => {
+    pglitePromise = fetch(pull_url).then(async (response) => {
         const result: PullResponse = await response.json();
 
+        const startTime = performance.now();
         await db.query(`
                 INSERT INTO books (id, isbn13, bow, embedding, updated_at)
                 SELECT id, isbn13, bow, embedding, updated_at
@@ -47,7 +41,7 @@ const replicatePglite = (db: PGliteWithLive) => {
                         embedding = EXCLUDED.embedding,
                         updated_at = EXCLUDED.updated_at;
             `,
-            [JSON.stringify(parseDocuments(result.documents))]
+            [JSON.stringify(result.documents)]
         );
         const endTime = performance.now();
 
@@ -64,12 +58,10 @@ const replicateRxDb = (db: MainRxDatabase) => {
         return rxDbPromise;
     }
 
-    const startTime = performance.now();
-
-    const url: string = `${import.meta.env.VITE_DB_BACKEND_API}/pull`;
-    rxDbPromise = fetch(url).then(async (response) => {
+    rxDbPromise = fetch(pull_url).then(async (response) => {
         const result: PullResponse = await response.json();
 
+        const startTime = performance.now();
         await db.books.bulkUpsert(result.documents);
         const endTime = performance.now();
 
@@ -86,15 +78,13 @@ const replicateDuckDb = (db: AsyncDuckDB) => {
         return duckDbPromise;
     }
 
-    const startTime = performance.now();
-
-    const url: string = `${import.meta.env.VITE_DB_BACKEND_API}/pull`;
-    duckDbPromise = fetch(url).then(async (response) => {
+    duckDbPromise = fetch(pull_url).then(async (response) => {
         const result: PullResponse = await response.json();
 
+        const startTime = performance.now();
         const conn = await db.connect();
         const virtualFileName = 'documents.json';
-        await db.registerFileText(virtualFileName, JSON.stringify(parseDocuments(result.documents)));
+        await db.registerFileText(virtualFileName, JSON.stringify(result.documents));
         await conn.query(`
             MERGE INTO books AS target
             USING read_json_auto('${virtualFileName}') AS source
@@ -114,4 +104,48 @@ const replicateDuckDb = (db: AsyncDuckDB) => {
     return duckDbPromise;
 }
 
-export { replicatePglite, replicateRxDb, replicateDuckDb };
+const replicateSurrealDb = (db: Surreal) => {
+    if (surrealDbPromise !== null) {
+        return surrealDbPromise;
+    }
+
+    surrealDbPromise = fetch(pull_url).then(async (response) => {
+        const result: PullResponse = await response.json();
+
+        const startTime = performance.now();
+        await db.query(`
+            FOR $book IN $new_books {
+                UPSERT books CONTENT $book
+            };
+        `, { new_books: result.documents });
+        const endTime = performance.now();
+
+        return endTime - startTime;
+    }).finally(() => {
+        surrealDbPromise = null;
+    });
+
+    return surrealDbPromise;
+}
+
+const replicateOrama = (db: MainOrama) => {
+    if (oramaPromise !== null) {
+        return oramaPromise;
+    }
+
+    oramaPromise = fetch(pull_url).then(async (response) => {
+        const result: PullResponse = await response.json();
+
+        const startTime = performance.now();
+        await upsertMultiple(db, result.documents); // synchronous call
+        const endTime = performance.now();
+
+        return endTime - startTime;
+    }).finally(() => {
+        oramaPromise = null;
+    });
+
+    return oramaPromise;
+}
+
+export { replicatePglite, replicateRxDb, replicateDuckDb, replicateSurrealDb, replicateOrama };

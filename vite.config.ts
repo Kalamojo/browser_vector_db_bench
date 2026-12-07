@@ -7,7 +7,9 @@ export default defineConfig({
   optimizeDeps: {
     exclude: [
       "@electric-sql/pglite",
-      "@duckdb/duckdb-wasm"
+      "@duckdb/duckdb-wasm",
+      "@surrealdb/wasm",
+      "@surrealdb/wasm-native"
     ]
   }
 })
