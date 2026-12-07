@@ -79,7 +79,6 @@ def embed_data(
             "isbn13": isbn13_list[j],
             "bow": bow_list[j],
             "embedding": embeddings[j - start],
-            "_deleted": False,
             "updated_at": time.time()
         } for j in range(start, end)]
         documents += docs
