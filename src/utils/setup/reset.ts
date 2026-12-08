@@ -1,34 +1,28 @@
 import type { PGliteWithLive } from "@electric-sql/pglite/live";
 import { AsyncDuckDB } from "@duckdb/duckdb-wasm";
-import { booksSchema, type MainRxDatabase } from "../../types/database/rxdb.ts";
+import { Surreal, Table } from 'surrealdb';
+import { removeMultiple, search, count } from "@orama/orama";
+import type { MainRxDatabase } from "../../types/database/rxdb.ts";
+import type { MainOrama } from "../../types/database/orama.ts";
+import type { Book } from "../../types/bench/book.ts";
+import type { DbBench } from "../../types/database/dbBench.ts";
 
 
-let pglitePromise: Promise<number> | null = null;
-let rxDbPromise: Promise<number> | null = null;
-let duckDbPromise: Promise<number> | null = null;
+let pglitePromise: Promise<void> | null = null;
+let rxDbPromise: Promise<void> | null = null;
+let duckDbPromise: Promise<void> | null = null;
+let surrealDbPromise: Promise<void> | null = null;
+let oramaPromise: Promise<void> | null = null;
 
-const resetPglite = (db: PGliteWithLive) => {
+const resetPGlite = (db: PGliteWithLive) => {
     if (pglitePromise !== null) {
         return pglitePromise;
     }
 
-    const startTime = performance.now();
-
-    pglitePromise = db.exec(`
-        DROP TABLE IF EXISTS books;
-    `).then(async () => {
+    pglitePromise = Promise.resolve().then(async () => {
         await db.exec(`
-                CREATE TABLE IF NOT EXISTS books (
-                    id TEXT PRIMARY KEY,
-                    isbn13 BIGINT NOT NULL,
-                    bow TEXT NOT NULL,
-                    embedding vector(${import.meta.env.VITE_VECTOR_DIM}) NOT NULL,
-                    updated_at NUMERIC NOT NULL
-                );
-            `);
-        const endTime = performance.now();
-
-        return endTime - startTime;
+            TRUNCATE TABLE books;
+        `);
     }).finally(() => {
         pglitePromise = null;
     });
@@ -41,15 +35,11 @@ const resetRxDb = (db: MainRxDatabase) => {
         return rxDbPromise;
     }
 
-    const startTime = performance.now();
-
-    rxDbPromise = db.books.remove().then(async () => {
-        await db.addCollections({
-            books: { schema: booksSchema }
-        });
-        const endTime = performance.now();
-
-        return endTime - startTime;
+    rxDbPromise = Promise.resolve().then(async () => {
+        // delete all documents
+        await db.books.find().remove();
+        // purge all deleted documents
+        await db.books.cleanup(0);
     }).finally(() => {
         rxDbPromise = null;
     });
@@ -62,24 +52,11 @@ const resetDuckDb = (db: AsyncDuckDB) => {
         return duckDbPromise;
     }
 
-    const startTime = performance.now();
-
-    duckDbPromise = db.connect().then(async (conn) => {
+    duckDbPromise = Promise.resolve().then(async () => {
+        const conn = await db.connect();
         await conn.query(`
-            DROP TABLE IF EXISTS books;
+            TRUNCATE TABLE books;
         `);
-        await conn.query(`
-                CREATE TABLE IF NOT EXISTS books (
-                    id TEXT PRIMARY KEY,
-                    isbn13 BIGINT NOT NULL,
-                    bow TEXT NOT NULL,
-                    embedding FLOAT[${import.meta.env.VITE_VECTOR_DIM}] NOT NULL,
-                    updated_at NUMERIC NOT NULL
-                );
-            `);
-        const endTime = performance.now();
-
-        return endTime - startTime;
     }).finally(() => {
         duckDbPromise = null;
     });
@@ -87,4 +64,52 @@ const resetDuckDb = (db: AsyncDuckDB) => {
     return duckDbPromise;
 }
 
-export { resetPglite, resetRxDb, resetDuckDb };
+const resetSurrealDb = (db: Surreal) => {
+    if (surrealDbPromise !== null) {
+        return surrealDbPromise;
+    }
+
+    surrealDbPromise = Promise.resolve().then(async () => {
+        await db.delete(new Table<Book>('books'));
+    }).finally(() => {
+        surrealDbPromise = null;
+    });
+
+    return surrealDbPromise;
+}
+
+const resetOrama = (db: MainOrama) => {
+    if (oramaPromise !== null) {
+        return oramaPromise;
+    }
+
+    oramaPromise = Promise.resolve().then(async () => {
+        const docCount = count(db);
+        const fullRes = await search(db, { limit: docCount }); // synchronous call
+        const all_ids = fullRes.hits.map(item => item.document.id);
+        await removeMultiple(db, all_ids); // synchronous call
+    }).finally(() => {
+        oramaPromise = null;
+    });
+
+    return oramaPromise;
+}
+
+const reset = (bench: DbBench) => {
+    switch (bench.db_name) {
+        case "pglite":
+            return resetPGlite(bench.db);
+        case "rxdb":
+            return resetRxDb(bench.db);
+        case "duckdb":
+            return resetDuckDb(bench.db);
+        case "surrealdb":
+            return resetSurrealDb(bench.db);
+        case "orama":
+            return resetOrama(bench.db);
+        default:
+            throw new TypeError("Unsupported database");
+    }
+}
+
+export { reset };

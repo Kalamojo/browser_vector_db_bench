@@ -108,7 +108,7 @@ if __name__ == '__main__':
     book_count = 1000
     book_json_path = ROOT / sys.argv[1] / f"books_{book_count}.json"
     book_data_path = ROOT / "data" / "kaggle" / "data.csv"
-    clip_dir = ROOT / "embedding" / "models" / "clip_models"
+    clip_dir = ROOT / "public" / "models" / "clip_models"
     clip_model_path = clip_dir / "clip_text.onnx"
     clip_session_opts = SessionOptions()
 

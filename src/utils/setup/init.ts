@@ -1,8 +1,9 @@
 import { MemoryFS, PGlite } from "@electric-sql/pglite";
 import { live, type LiveNamespace } from "@electric-sql/pglite/live";
 import { vector } from '@electric-sql/pglite-pgvector';
-import { createRxDatabase } from "rxdb";
+import { createRxDatabase, addRxPlugin } from "rxdb";
 import { getRxStorageMemory, } from "rxdb/plugins/storage-memory";
+import { RxDBCleanupPlugin } from 'rxdb/plugins/cleanup';
 import * as duckdb from '@duckdb/duckdb-wasm';
 import duckdb_wasm from '@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm?url';
 import mvp_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?url';
@@ -34,7 +35,7 @@ const MANUAL_DUCKDB_BUNDLES: duckdb.DuckDBBundles = {
     },
 };
 
-const initPglite = () => {
+const initPGlite = () => {
     if (pglitePromise !== null) {
         return pglitePromise;
     }
@@ -69,14 +70,16 @@ const initRxDb = () => {
         return rxDbPromise;
     }
 
-    rxDbPromise = createRxDatabase<MainRxDatabase>({
-        name: 'benchdb',
-        storage: getRxStorageMemory()
-    });
-    rxDbPromise.then(async (db) => {
+    rxDbPromise = Promise.resolve().then(async () => {
+        addRxPlugin(RxDBCleanupPlugin);
+        const db = await createRxDatabase<MainRxDatabase>({
+            name: 'benchdb',
+            storage: getRxStorageMemory()
+        });
         await db.addCollections({
             books: { schema: rxDbBooksSchema }
         });
+        return db;
     }).finally(() => {
         rxDbPromise = null;
     });
@@ -168,4 +171,4 @@ const initOrama = () => {
     return oramaPromise;
 }
 
-export { initPglite, initRxDb, initDuckDb, initSurrealDb, initOrama };
+export { initPGlite, initRxDb, initDuckDb, initSurrealDb, initOrama };

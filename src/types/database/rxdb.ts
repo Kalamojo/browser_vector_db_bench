@@ -1,5 +1,5 @@
 import { type RxCollection, type RxDatabase } from "rxdb";
-import { type Book } from "../data/book.ts";
+import { type Book } from "../bench/book.ts";
 
 
 const booksSchema = {

@@ -5,17 +5,19 @@ import { upsertMultiple } from "@orama/orama";
 import type { MainRxDatabase } from "../../types/database/rxdb.ts";
 import type { MainOrama } from "../../types/database/orama.ts";
 import type { PullResponse } from "../../types/backend/pullResponse.ts";
+import type { DbBench } from "../../types/database/dbBench.ts";
+import type { LatencyResult } from "../../types/bench/results.ts";
 
 
-let pglitePromise: Promise<number> | null = null;
-let rxDbPromise: Promise<number> | null = null;
-let duckDbPromise: Promise<number> | null = null;
-let surrealDbPromise: Promise<number> | null = null;
-let oramaPromise: Promise<number> | null = null;
+let pglitePromise: Promise<LatencyResult> | null = null;
+let rxDbPromise: Promise<LatencyResult> | null = null;
+let duckDbPromise: Promise<LatencyResult> | null = null;
+let surrealDbPromise: Promise<LatencyResult> | null = null;
+let oramaPromise: Promise<LatencyResult> | null = null;
 
 const pull_url: string = `${import.meta.env.VITE_DB_BACKEND_API}/pull`;
 
-const replicatePglite = (db: PGliteWithLive) => {
+const replicatePGlite = (db: PGliteWithLive) => {
     if (pglitePromise !== null) {
         return pglitePromise;
     }
@@ -45,7 +47,14 @@ const replicatePglite = (db: PGliteWithLive) => {
         );
         const endTime = performance.now();
 
-        return endTime - startTime;
+        const latency = endTime - startTime;
+        const latencyRes: LatencyResult = {
+            latency: latency,
+            throughput: (result.documents.length / latency) * 1000,
+            opsCount: result.documents.length
+        }
+
+        return latencyRes;
     }).finally(() => {
         pglitePromise = null;
     });
@@ -65,7 +74,14 @@ const replicateRxDb = (db: MainRxDatabase) => {
         await db.books.bulkUpsert(result.documents);
         const endTime = performance.now();
 
-        return endTime - startTime;
+        const latency = endTime - startTime;
+        const latencyRes: LatencyResult = {
+            latency: latency,
+            throughput: (result.documents.length / latency) * 1000,
+            opsCount: result.documents.length
+        }
+
+        return latencyRes;
     }).finally(() => {
         rxDbPromise = null;
     });
@@ -96,7 +112,14 @@ const replicateDuckDb = (db: AsyncDuckDB) => {
         `);
         const endTime = performance.now();
 
-        return endTime - startTime;
+        const latency = endTime - startTime;
+        const latencyRes: LatencyResult = {
+            latency: latency,
+            throughput: (result.documents.length / latency) * 1000,
+            opsCount: result.documents.length
+        }
+
+        return latencyRes;
     }).finally(() => {
         duckDbPromise = null;
     });
@@ -120,7 +143,14 @@ const replicateSurrealDb = (db: Surreal) => {
         `, { new_books: result.documents });
         const endTime = performance.now();
 
-        return endTime - startTime;
+        const latency = endTime - startTime;
+        const latencyRes: LatencyResult = {
+            latency: latency,
+            throughput: (result.documents.length / latency) * 1000,
+            opsCount: result.documents.length
+        }
+
+        return latencyRes;
     }).finally(() => {
         surrealDbPromise = null;
     });
@@ -140,7 +170,14 @@ const replicateOrama = (db: MainOrama) => {
         await upsertMultiple(db, result.documents); // synchronous call
         const endTime = performance.now();
 
-        return endTime - startTime;
+        const latency = endTime - startTime;
+        const latencyRes: LatencyResult = {
+            latency: latency,
+            throughput: (result.documents.length / latency) * 1000,
+            opsCount: result.documents.length
+        }
+
+        return latencyRes;
     }).finally(() => {
         oramaPromise = null;
     });
@@ -148,4 +185,21 @@ const replicateOrama = (db: MainOrama) => {
     return oramaPromise;
 }
 
-export { replicatePglite, replicateRxDb, replicateDuckDb, replicateSurrealDb, replicateOrama };
+const replicate = (bench: DbBench) => {
+    switch (bench.db_name) {
+        case "pglite":
+            return replicatePGlite(bench.db);
+        case "rxdb":
+            return replicateRxDb(bench.db);
+        case "duckdb":
+            return replicateDuckDb(bench.db);
+        case "surrealdb":
+            return replicateSurrealDb(bench.db);
+        case "orama":
+            return replicateOrama(bench.db);
+        default:
+            throw new TypeError("Unsupported database");
+    }
+}
+
+export { replicate };
