@@ -2,6 +2,7 @@ from onnxruntime import SessionOptions, InferenceSession
 from transformers import CLIPTokenizer
 import numpy as np
 import polars as pl
+import ast
 import uuid
 import time
 import json
@@ -24,7 +25,7 @@ def load_model(
 def load_tokenizer(tokenizer_dir: Path) -> CLIPTokenizer:
     return CLIPTokenizer.from_pretrained(tokenizer_dir)
 
-def prepare_data(
+def prepare_book_data(
         data_path: Path, subset_count: Optional[int] = None,
         seed: Optional[int] = None
     ) -> pl.DataFrame:
@@ -44,18 +45,76 @@ def prepare_data(
         pl.col("bow").is_not_null() & pl.col("thumbnail").is_not_null() & pl.col("isbn13").is_not_null()
     )
 
+    subset_count = min(subset_count, df.shape[0])
     if subset_count is not None:
         df = df.sample(n=subset_count, shuffle=True, seed=seed)
 
     print(df.head())
-    return df
+    return df, subset_count
+
+def prepare_movie_data(
+        data_path: Path, subset_count: Optional[int] = None,
+        seed: Optional[int] = None, char_limit: int = 1000
+    ) -> pl.DataFrame:
+    def parse_map_field(text: str):
+        res = ast.literal_eval(text)
+        if not isinstance(res, list):
+            return None
+        return res
+
+    df = pl.read_csv(data_path, schema_overrides={
+        "adult": pl.String,
+        "budget": pl.String,
+        "id": pl.String,
+        "popularity": pl.String,
+    })
+
+    expected_dtype = pl.List(
+        pl.Struct({
+            "name": pl.String,
+            "id": pl.Int64,
+        })
+    )
+    df = df.with_columns(
+        pl.concat_str(
+            [pl.col("original_title"), pl.col("tagline")],
+            separator=". Tagline: ",
+            ignore_nulls=True
+        ).alias("full_title")
+    ).with_columns(
+        pl.col("production_companies")
+        .map_elements(parse_map_field, return_dtype=expected_dtype)
+        .list.eval(pl.element().struct.field("name"))
+        .list.join(", ")
+        .alias("companies_str")
+    ).with_columns(
+        pl.col("genres")
+        .map_elements(parse_map_field, return_dtype=expected_dtype)
+        .list.eval(pl.element().struct.field("name"))
+        .list.join(", ")
+        .alias("genres_str")
+    ).with_columns(
+        pl.format("Title: {}. Production Companies: {}. Genres: {}. Overview: {}",
+                  "full_title", "companies_str", "genres_str", "overview")
+        .alias("bow")
+    ).filter(
+        pl.col("companies_str").is_not_null() & pl.col("bow").is_not_null() & pl.col("imdb_id").is_not_null()
+    ).filter(
+        pl.col("bow").str.len_chars() <= char_limit
+    )
+
+    subset_count = min(subset_count, df.shape[0])
+    if subset_count is not None:
+        df = df.sample(n=subset_count, shuffle=True, seed=seed)
+
+    print(df.head())
+    return df, subset_count
 
 def embed_data(
         df: pl.DataFrame, model: InferenceSession,
         tokenizer: CLIPTokenizer, batch_size: int = 64
     ) -> list[dict]:
     bow_list = df["bow"].to_list()
-    isbn13_list = df["isbn13"].to_list()
     num_items = len(bow_list)
     documents = []
 
@@ -76,7 +135,6 @@ def embed_data(
         embeddings = text_features.tolist()
         docs = [{
             "id": str(uuid.uuid4()),
-            "isbn13": isbn13_list[j],
             "bow": bow_list[j],
             "embedding": embeddings[j - start],
             "updated_at": time.time()
@@ -101,20 +159,23 @@ def save_data_json(documents: list[dict], json_path: Path):
         json.dump(data_dict, f, indent=4)
 
 if __name__ == '__main__':
-    if len(sys.argv) < 2:
-        raise ValueError("Destination is missing")
+    if len(sys.argv) < 3:
+        raise ValueError("Destination and/or doc type is missing")
 
     ROOT = Path(__file__).resolve().parents[1]
-    book_count = 1000
-    book_json_path = ROOT / sys.argv[1] / f"books_{book_count}.json"
-    book_data_path = ROOT / "data" / "kaggle" / "data.csv"
-    clip_dir = ROOT / "embedding" / "models" / "clip_models"
+    docs_count = 1000
+    #docs_data_path = ROOT / "data" / "kaggle" / "data.csv"
+    docs_data_path = ROOT / "data" / "kaggle" / "movies_metadata.csv"
+    clip_dir = ROOT / "public" / "models" / "clip_models"
     clip_model_path = clip_dir / "clip_text.onnx"
     clip_session_opts = SessionOptions()
 
-    book_df = prepare_data(book_data_path, book_count)
+    #docs_df, real_count = prepare_book_data(docs_data_path, docs_count)
+    docs_df, real_count = prepare_movie_data(docs_data_path, docs_count)
+    print(real_count)
     clip_model = load_model(clip_model_path, clip_session_opts)
     clip_tokenizer = load_tokenizer(clip_dir)
 
-    book_documents = embed_data(book_df, clip_model, clip_tokenizer)
-    save_data_json(book_documents, book_json_path)
+    docs_documents = embed_data(docs_df, clip_model, clip_tokenizer)
+    docs_json_path = ROOT / sys.argv[1] / f"{sys.argv[2]}_{real_count}.json"
+    save_data_json(docs_documents, docs_json_path)

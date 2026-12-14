@@ -1,8 +1,12 @@
 import { MemoryFS, PGlite } from "@electric-sql/pglite";
 import { live, type LiveNamespace } from "@electric-sql/pglite/live";
 import { vector } from '@electric-sql/pglite-pgvector';
-import { createRxDatabase } from "rxdb";
+import { createRxDatabase, addRxPlugin } from "rxdb";
 import { getRxStorageMemory, } from "rxdb/plugins/storage-memory";
+import { RxDBCleanupPlugin } from 'rxdb/plugins/cleanup';
+import { RxDBPipelinePlugin } from 'rxdb/plugins/pipeline';
+import { RxDBLeaderElectionPlugin } from "rxdb/plugins/leader-election";
+import { RxDBLocalDocumentsPlugin } from "rxdb/plugins/local-documents";
 import * as duckdb from '@duckdb/duckdb-wasm';
 import duckdb_wasm from '@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm?url';
 import mvp_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?url';
@@ -11,8 +15,8 @@ import eh_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url'
 import { Surreal } from 'surrealdb';
 import { createWasmEngines } from '@surrealdb/wasm';
 import { create } from "@orama/orama";
-import { booksSchema as rxDbBooksSchema, type MainRxDatabase } from "../../types/database/rxdb.ts";
-import { booksSchema as oramaBooksSchema, type MainOrama } from "../../types/database/orama.ts";
+import { documentsSchema as rxDbDocumentsSchema, type MainRxDatabase } from "../../types/database/rxdb.ts";
+import { documentsSchema as oramaDocumentsSchema, type MainOrama } from "../../types/database/orama.ts";
 
 
 let pglitePromise : Promise<PGlite & {
@@ -34,7 +38,7 @@ const MANUAL_DUCKDB_BUNDLES: duckdb.DuckDBBundles = {
     },
 };
 
-const initPglite = () => {
+const initPGlite = () => {
     if (pglitePromise !== null) {
         return pglitePromise;
     }
@@ -49,9 +53,8 @@ const initPglite = () => {
                 CREATE EXTENSION IF NOT EXISTS vector;
             `);
         await db.exec(`
-                CREATE TABLE IF NOT EXISTS books (
+                CREATE TABLE IF NOT EXISTS documents (
                     id TEXT PRIMARY KEY,
-                    isbn13 BIGINT NOT NULL,
                     bow TEXT NOT NULL,
                     embedding vector(${import.meta.env.VITE_VECTOR_DIM}) NOT NULL,
                     updated_at NUMERIC NOT NULL
@@ -69,14 +72,19 @@ const initRxDb = () => {
         return rxDbPromise;
     }
 
-    rxDbPromise = createRxDatabase<MainRxDatabase>({
-        name: 'benchdb',
-        storage: getRxStorageMemory()
-    });
-    rxDbPromise.then(async (db) => {
-        await db.addCollections({
-            books: { schema: rxDbBooksSchema }
+    rxDbPromise = Promise.resolve().then(async () => {
+        addRxPlugin(RxDBCleanupPlugin);
+        addRxPlugin(RxDBPipelinePlugin);
+        addRxPlugin(RxDBLeaderElectionPlugin);
+        addRxPlugin(RxDBLocalDocumentsPlugin);
+        const db = await createRxDatabase<MainRxDatabase>({
+            name: 'benchdb',
+            storage: getRxStorageMemory(),
         });
+        await db.addCollections({
+            documents: { schema: rxDbDocumentsSchema }
+        });
+        return db;
     }).finally(() => {
         rxDbPromise = null;
     });
@@ -101,9 +109,8 @@ const initDuckDb = () => {
 
         const conn = await db.connect();
         await conn.query(`
-                CREATE TABLE IF NOT EXISTS books (
+                CREATE TABLE IF NOT EXISTS documents (
                     id TEXT PRIMARY KEY,
-                    isbn13 BIGINT NOT NULL,
                     bow TEXT NOT NULL,
                     embedding FLOAT[${import.meta.env.VITE_VECTOR_DIM}] NOT NULL,
                     updated_at NUMERIC NOT NULL
@@ -135,13 +142,12 @@ const initSurrealDb = () => {
             database: 'benchdb'
         });
         await db.query(`
-            DEFINE TABLE books SCHEMAFULL;
+            DEFINE TABLE documents SCHEMAFULL;
             
-            DEFINE FIELD id ON TABLE books TYPE string;
-            DEFINE FIELD isbn13 ON TABLE books TYPE number;
-            DEFINE FIELD bow ON TABLE books TYPE string;
-            DEFINE FIELD embedding ON TABLE books TYPE array<float, ${import.meta.env.VITE_VECTOR_DIM}>;
-            DEFINE FIELD updated_at ON TABLE books TYPE number;
+            DEFINE FIELD id ON TABLE documents TYPE string;
+            DEFINE FIELD bow ON TABLE documents TYPE string;
+            DEFINE FIELD embedding ON TABLE documents TYPE array<float, ${import.meta.env.VITE_VECTOR_DIM}>;
+            DEFINE FIELD updated_at ON TABLE documents TYPE number;
         `);
 
         return db;
@@ -159,7 +165,7 @@ const initOrama = () => {
 
     oramaPromise = Promise.resolve().then(() => {
         return create({
-            schema: oramaBooksSchema
+            schema: oramaDocumentsSchema
         });
     }).finally(() => {
         oramaPromise = null;
@@ -168,4 +174,4 @@ const initOrama = () => {
     return oramaPromise;
 }
 
-export { initPglite, initRxDb, initDuckDb, initSurrealDb, initOrama };
+export { initPGlite, initRxDb, initDuckDb, initSurrealDb, initOrama };

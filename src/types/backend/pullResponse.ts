@@ -1,8 +1,8 @@
-import type { Book } from "../data/book.ts";
+import type { Document } from "../bench/document.ts";
 
 
 type PullResponse = {
-    documents: Book[];
+    documents: Document[];
     checkpoint: {
         id: string;
         updated_at: number;
