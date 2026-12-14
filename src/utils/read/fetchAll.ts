@@ -4,8 +4,8 @@ import { Surreal, Table } from 'surrealdb';
 import { search, count } from "@orama/orama";
 import type { MainRxDatabase } from "../../types/database/rxdb.ts";
 import type { MainOrama } from "../../types/database/orama.ts";
-import type { Book } from "../../types/bench/book.ts";
-import type { BookRow } from "../../types/database/duckdb.ts";
+import type { Document } from "../../types/bench/document.ts";
+import type { DocumentRow } from "../../types/database/duckdb.ts";
 import type { DbBench } from "../../types/database/dbBench.ts";
 import type { LatencyResult } from "../../types/bench/results.ts";
 
@@ -22,8 +22,8 @@ const fetchAllPGlite = (db: PGliteWithLive) => {
     }
 
     pglitePromise = Promise.resolve(performance.now()).then(async (startTime) => {
-        const fullRes = await db.query<Book>(`
-            SELECT * FROM books;
+        const fullRes = await db.query<Document>(`
+            SELECT * FROM documents;
         `);
         const res = fullRes.rows;
         const endTime = performance.now();
@@ -51,8 +51,8 @@ const fetchAllRxDb = (db: MainRxDatabase) => {
     }
 
     rxDbPromise = Promise.resolve(performance.now()).then(async (startTime) => {
-        const fullRes = await db.books.find().exec();
-        const res = fullRes.map(doc => doc.toJSON() as Book);
+        const fullRes = await db.documents.find().exec();
+        const res = fullRes.map(doc => doc.toJSON() as Document);
         const endTime = performance.now();
 
         console.log("rxdb res:", res);
@@ -79,14 +79,13 @@ const fetchAllDuckDb = (db: AsyncDuckDB) => {
 
     duckDbPromise = Promise.resolve(performance.now()).then(async (startTime) => {
         const conn = await db.connect();
-        const fullRes = await conn.query<BookRow>(`
-            SELECT * FROM books;
+        const fullRes = await conn.query<DocumentRow>(`
+            SELECT * FROM documents;
         `);
-        const res = fullRes.toArray().map<Book>(resItem => {
+        const res = fullRes.toArray().map<Document>(resItem => {
             const itemJson = resItem.toJSON();
             return {
                 ...itemJson,
-                isbn13: Number(itemJson.isbn13),
                 embedding: Array.from(itemJson.embedding.toArray())
             };
         });
@@ -116,8 +115,8 @@ const fetchAllSurrealDb = (db: Surreal) => {
     }
 
     surrealDbPromise = Promise.resolve(performance.now()).then(async (startTime) => {
-        const fullRes = await db.select(new Table<Book>('books'));
-        const res = fullRes.map<Book>(doc => ({
+        const fullRes = await db.select(new Table<Document>('documents'));
+        const res = fullRes.map<Document>(doc => ({
             ...doc,
             id: doc.id.id
         }));
@@ -147,8 +146,8 @@ const fetchAllOrama = (db: MainOrama) => {
 
     oramaPromise = Promise.resolve(performance.now()).then(async (startTime) => {
         const docCount = count(db);
-        const fullRes = await search(db, { limit: docCount }); // synchronous call
-        const res = fullRes.hits.map<Book>(item => ({
+        const fullRes = await search(db, { includeVectors: true, limit: docCount }); // synchronous call
+        const res = fullRes.hits.map<Document>(item => ({
             ...item.document
         }));
         const endTime = performance.now();
@@ -171,7 +170,7 @@ const fetchAllOrama = (db: MainOrama) => {
 }
 
 const fetchAll = (bench: DbBench) => {
-    switch (bench.db_name) {
+    switch (bench.dbName) {
         case "pglite":
             return fetchAllPGlite(bench.db);
         case "rxdb":

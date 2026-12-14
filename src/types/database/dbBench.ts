@@ -7,45 +7,50 @@ import type { MainOrama } from "./orama.ts";
 
 class PGliteBench {
     db: PGliteWithLive;
-    readonly db_name = "pglite";
+    readonly dbName = "pglite";
+    readonly supportsIndex = true;
 
-    constructor(db: PGliteWithLive) {
+    public constructor(db: PGliteWithLive) {
         this.db = db;
     }
 }
 
 class RxDbBench {
     db: MainRxDatabase;
-    readonly db_name = "rxdb";
+    readonly dbName = "rxdb";
+    readonly supportsIndex = true;
 
-    constructor(db: MainRxDatabase) {
+    public constructor(db: MainRxDatabase) {
         this.db = db;
     }
 }
 
 class DuckDbBench {
     db: AsyncDuckDB;
-    readonly db_name = "duckdb";
+    readonly dbName = "duckdb";
+    readonly supportsIndex = true;
 
-    constructor(db: AsyncDuckDB) {
+    public constructor(db: AsyncDuckDB) {
         this.db = db;
     }
 }
 
 class SurrealDbBench {
     db: Surreal;
-    readonly db_name = "surrealdb";
+    readonly dbName = "surrealdb";
+    readonly supportsIndex = true;
 
-    constructor(db: Surreal) {
+    public constructor(db: Surreal) {
         this.db = db;
     }
 }
 
 class OramaBench {
     db: MainOrama;
-    readonly db_name = "orama";
+    readonly dbName = "orama";
+    readonly supportsIndex = false;
 
-    constructor(db: MainOrama) {
+    public constructor(db: MainOrama) {
         this.db = db;
     }
 }

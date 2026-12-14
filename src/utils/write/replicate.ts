@@ -4,7 +4,7 @@ import { Surreal } from 'surrealdb';
 import { upsertMultiple } from "@orama/orama";
 import type { MainRxDatabase } from "../../types/database/rxdb.ts";
 import type { MainOrama } from "../../types/database/orama.ts";
-import type { PullResponse } from "../../types/backend/pullResponse.ts";
+import { pull_all } from "../api/pull.ts";
 import type { DbBench } from "../../types/database/dbBench.ts";
 import type { LatencyResult } from "../../types/bench/results.ts";
 
@@ -15,43 +15,37 @@ let duckDbPromise: Promise<LatencyResult> | null = null;
 let surrealDbPromise: Promise<LatencyResult> | null = null;
 let oramaPromise: Promise<LatencyResult> | null = null;
 
-const pull_url: string = `${import.meta.env.VITE_DB_BACKEND_API}/pull`;
-
 const replicatePGlite = (db: PGliteWithLive) => {
     if (pglitePromise !== null) {
         return pglitePromise;
     }
 
-    pglitePromise = fetch(pull_url).then(async (response) => {
-        const result: PullResponse = await response.json();
-
+    pglitePromise = pull_all().then(async (response) => {
         const startTime = performance.now();
         await db.query(`
-                INSERT INTO books (id, isbn13, bow, embedding, updated_at)
-                SELECT id, isbn13, bow, embedding, updated_at
+                INSERT INTO documents (id, bow, embedding, updated_at)
+                SELECT id, bow, embedding, updated_at
                 FROM jsonb_to_recordset($1::jsonb) as x(
                         id TEXT,
-                        isbn13 BIGINT,
                         bow TEXT,
                         embedding vector(${import.meta.env.VITE_VECTOR_DIM}),
                         updated_at NUMERIC
                     )
                 ON CONFLICT (id) DO
                     UPDATE SET
-                        isbn13 = EXCLUDED.isbn13,
                         bow = EXCLUDED.bow,
                         embedding = EXCLUDED.embedding,
                         updated_at = EXCLUDED.updated_at;
             `,
-            [JSON.stringify(result.documents)]
+            [JSON.stringify(response.documents)]
         );
         const endTime = performance.now();
 
         const latency = endTime - startTime;
         const latencyRes: LatencyResult = {
             latency: latency,
-            throughput: (result.documents.length / latency) * 1000,
-            opsCount: result.documents.length
+            throughput: (response.documents.length / latency) * 1000,
+            opsCount: response.documents.length
         }
 
         return latencyRes;
@@ -67,18 +61,16 @@ const replicateRxDb = (db: MainRxDatabase) => {
         return rxDbPromise;
     }
 
-    rxDbPromise = fetch(pull_url).then(async (response) => {
-        const result: PullResponse = await response.json();
-
+    rxDbPromise = pull_all().then(async (response) => {
         const startTime = performance.now();
-        await db.books.bulkUpsert(result.documents);
+        await db.documents.bulkUpsert(response.documents);
         const endTime = performance.now();
 
         const latency = endTime - startTime;
         const latencyRes: LatencyResult = {
             latency: latency,
-            throughput: (result.documents.length / latency) * 1000,
-            opsCount: result.documents.length
+            throughput: (response.documents.length / latency) * 1000,
+            opsCount: response.documents.length
         }
 
         return latencyRes;
@@ -94,15 +86,13 @@ const replicateDuckDb = (db: AsyncDuckDB) => {
         return duckDbPromise;
     }
 
-    duckDbPromise = fetch(pull_url).then(async (response) => {
-        const result: PullResponse = await response.json();
-
+    duckDbPromise = pull_all().then(async (response) => {
         const startTime = performance.now();
         const conn = await db.connect();
         const virtualFileName = 'documents.json';
-        await db.registerFileText(virtualFileName, JSON.stringify(result.documents));
+        await db.registerFileText(virtualFileName, JSON.stringify(response.documents));
         await conn.query(`
-            MERGE INTO books AS target
+            MERGE INTO documents AS target
             USING read_json_auto('${virtualFileName}') AS source
             ON target.id = source.id
             WHEN MATCHED THEN 
@@ -115,8 +105,8 @@ const replicateDuckDb = (db: AsyncDuckDB) => {
         const latency = endTime - startTime;
         const latencyRes: LatencyResult = {
             latency: latency,
-            throughput: (result.documents.length / latency) * 1000,
-            opsCount: result.documents.length
+            throughput: (response.documents.length / latency) * 1000,
+            opsCount: response.documents.length
         }
 
         return latencyRes;
@@ -132,22 +122,20 @@ const replicateSurrealDb = (db: Surreal) => {
         return surrealDbPromise;
     }
 
-    surrealDbPromise = fetch(pull_url).then(async (response) => {
-        const result: PullResponse = await response.json();
-
+    surrealDbPromise = pull_all().then(async (response) => {
         const startTime = performance.now();
         await db.query(`
-            FOR $book IN $new_books {
-                UPSERT books CONTENT $book
+            FOR $document IN $new_documents {
+                UPSERT documents CONTENT $document
             };
-        `, { new_books: result.documents });
+        `, { new_documents: response.documents });
         const endTime = performance.now();
 
         const latency = endTime - startTime;
         const latencyRes: LatencyResult = {
             latency: latency,
-            throughput: (result.documents.length / latency) * 1000,
-            opsCount: result.documents.length
+            throughput: (response.documents.length / latency) * 1000,
+            opsCount: response.documents.length
         }
 
         return latencyRes;
@@ -163,18 +151,16 @@ const replicateOrama = (db: MainOrama) => {
         return oramaPromise;
     }
 
-    oramaPromise = fetch(pull_url).then(async (response) => {
-        const result: PullResponse = await response.json();
-
+    oramaPromise = pull_all().then(async (response) => {
         const startTime = performance.now();
-        await upsertMultiple(db, result.documents); // synchronous call
+        await upsertMultiple(db, response.documents, response.documents.length); // synchronous call
         const endTime = performance.now();
 
         const latency = endTime - startTime;
         const latencyRes: LatencyResult = {
             latency: latency,
-            throughput: (result.documents.length / latency) * 1000,
-            opsCount: result.documents.length
+            throughput: (response.documents.length / latency) * 1000,
+            opsCount: response.documents.length
         }
 
         return latencyRes;
@@ -186,7 +172,7 @@ const replicateOrama = (db: MainOrama) => {
 }
 
 const replicate = (bench: DbBench) => {
-    switch (bench.db_name) {
+    switch (bench.dbName) {
         case "pglite":
             return replicatePGlite(bench.db);
         case "rxdb":

@@ -4,7 +4,7 @@ import { Surreal, Table } from 'surrealdb';
 import { removeMultiple, search, count } from "@orama/orama";
 import type { MainRxDatabase } from "../../types/database/rxdb.ts";
 import type { MainOrama } from "../../types/database/orama.ts";
-import type { Book } from "../../types/bench/book.ts";
+import type { Document } from "../../types/bench/document.ts";
 import type { DbBench } from "../../types/database/dbBench.ts";
 
 
@@ -21,7 +21,8 @@ const resetPGlite = (db: PGliteWithLive) => {
 
     pglitePromise = Promise.resolve().then(async () => {
         await db.exec(`
-            TRUNCATE TABLE books;
+            TRUNCATE TABLE documents;
+            DROP INDEX IF EXISTS hnsw_cos_idx;
         `);
     }).finally(() => {
         pglitePromise = null;
@@ -37,9 +38,13 @@ const resetRxDb = (db: MainRxDatabase) => {
 
     rxDbPromise = Promise.resolve().then(async () => {
         // delete all documents
-        await db.books.find().remove();
+        await db.documents.find().remove();
         // purge all deleted documents
-        await db.books.cleanup(0);
+        await db.documents.cleanup(0);
+        //console.log("Resetting uncreated rxdb vector index:", db.vectorIndex);
+        if (db.vectorIndex !== undefined) {
+            await db.vectorIndex.remove();
+        }
     }).finally(() => {
         rxDbPromise = null;
     });
@@ -55,7 +60,8 @@ const resetDuckDb = (db: AsyncDuckDB) => {
     duckDbPromise = Promise.resolve().then(async () => {
         const conn = await db.connect();
         await conn.query(`
-            TRUNCATE TABLE books;
+            TRUNCATE TABLE documents;
+            DROP INDEX IF EXISTS hnsw_cos_idx;
         `);
     }).finally(() => {
         duckDbPromise = null;
@@ -70,7 +76,10 @@ const resetSurrealDb = (db: Surreal) => {
     }
 
     surrealDbPromise = Promise.resolve().then(async () => {
-        await db.delete(new Table<Book>('books'));
+        await db.delete(new Table<Document>('documents'));
+        await db.query(`
+            REMOVE INDEX IF EXISTS hnsw_cos_idx ON TABLE documents;
+        `);
     }).finally(() => {
         surrealDbPromise = null;
     });
@@ -85,7 +94,7 @@ const resetOrama = (db: MainOrama) => {
 
     oramaPromise = Promise.resolve().then(async () => {
         const docCount = count(db);
-        const fullRes = await search(db, { limit: docCount }); // synchronous call
+        const fullRes = await search(db, { includeVectors: true, limit: docCount }); // synchronous call
         const all_ids = fullRes.hits.map(item => item.document.id);
         await removeMultiple(db, all_ids); // synchronous call
     }).finally(() => {
@@ -96,7 +105,7 @@ const resetOrama = (db: MainOrama) => {
 }
 
 const reset = (bench: DbBench) => {
-    switch (bench.db_name) {
+    switch (bench.dbName) {
         case "pglite":
             return resetPGlite(bench.db);
         case "rxdb":
